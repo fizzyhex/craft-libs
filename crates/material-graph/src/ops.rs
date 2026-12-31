@@ -2449,6 +2449,17 @@ pub fn compiled_16bit_step(v: f32) -> u16 {
     ((STEPS_16 as u64 * fine + FINE_16_TIE_DOWN) >> FINE_16_BITS) as u16
 }
 
+/// A pixel's weighted sum in a grayscale conversion, limited to `limits`, before the node's format `fmt` takes it.
+///
+/// An 8-bit compiled node holds the sum as a 16-bit one would first, a tie going down: 62 / 255 at a weight of 0.25 is
+/// 15.5 levels and comes out 15, where [`compiled_8bit`] alone rounds the 16 bits up and gives 16
+/// (`tests/rules/grayscale_8bit.tsv`).
+pub(crate) fn weighted_grey(p: [f32; 4], weights: [f32; 4], limits: (f32, f32), fmt: u32) -> f32 {
+    let ([r, g, b, a], [wr, wg, wb, wa]) = (p, weights);
+    let sum = (r * wr + g * wg + b * wb + a * wa).clamp(limits.0, limits.1);
+    if fmt == crate::measured::COMPILED_8_BIT { compiled_16bit(sum) } else { sum }
+}
+
 /// A value through a half-float node of a compiled graph: cut to half precision, not rounded (measured on 0.125..1: the error runs over a
 /// whole step, all of it downwards). Negative values are taken to go the same way towards zero: not measured. Measurement "What nodes
 /// hold and how they read" ("Half float cuts towards zero").

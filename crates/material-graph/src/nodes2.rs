@@ -348,10 +348,11 @@ pub fn compute(kind: &str, id: u32, n: &Node, ins: &BTreeMap<String, Rc<Tex>>, s
         }
         "grayscale_conversion" => {
             let t = need("in")?;
-            let (wr, wg, wb, wa) = (f("r", 0.3), f("g", 0.59), f("b", 0.11), f("a", 0.0));
-            let (lo, hi) = if f("limit", 0.0) > 0.5 { (0.0, 1.0) } else { (f32::MIN, f32::MAX) };
+            let weights = [f("r", 0.3), f("g", 0.59), f("b", 0.11), f("a", 0.0)];
+            let limits = if f("limit", 0.0) > 0.5 { (0.0, 1.0) } else { (f32::MIN, f32::MAX) };
+            let fmt = f("ofmt", 0.0).round() as u32;
             t.map(|p| {
-                let g = (p[0] * wr + p[1] * wg + p[2] * wb + p[3] * wa).clamp(lo, hi);
+                let g = crate::ops::weighted_grey(p, weights, limits, fmt);
                 [g, g, g, p[3]]
             })
         }
