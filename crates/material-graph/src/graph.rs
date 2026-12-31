@@ -4759,9 +4759,10 @@ fn compute_grey(id: u32, n: &Node, ins: &BTreeMap<String, Val>, ctx: &Ctx, steps
         },
         // grey from any input, its alpha kept
         "grayscale_conversion" => {
-            let (wr, wg, wb, wa) = (f("r", 0.3), f("g", 0.59), f("b", 0.11), f("a", 0.0));
-            let (lo, hi) = if f("limit", 0.0) > 0.5 { (0.0, 1.0) } else { (f32::MIN, f32::MAX) };
-            let value = |p: [f32; 4]| ((p[0] * wr + p[1] * wg + p[2] * wb + p[3] * wa).clamp(lo, hi), p[3]);
+            let weights = [f("r", 0.3), f("g", 0.59), f("b", 0.11), f("a", 0.0)];
+            let limits = if f("limit", 0.0) > 0.5 { (0.0, 1.0) } else { (f32::MIN, f32::MAX) };
+            let fmt = f("ofmt", 0.0).round() as u32;
+            let value = |p: [f32; 4]| (ops::weighted_grey(p, weights, limits, fmt), p[3]);
             let Some(input) = ins.get("in") else { return Ok(None) };
             let (w, h) = input.dims();
             let steps = steps.filter(|_| (w, h) == (s, hs));
@@ -5651,6 +5652,8 @@ mod grey_tests {
         let n = greys(|| {
             for set in ["", "r=0.5 g=0.2 b=0.3 a=0.1", "r=2 limit=1", "a=1"] {
                 for fmt in ["", " ofmt=6", " ofmt=5", " ofmt=3"] {
+                    // 8-bit levels, a quarter of which is often a tie
+                    same_once(&format!("node 10 grayscale_conversion in=@6 r=0.25 g=0 b=0{fmt}\noutput out 10\n"), 24, true);
                     // a colour input too
                     for input in ["@2", "@9"] {
                         same(

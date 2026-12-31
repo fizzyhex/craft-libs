@@ -101,6 +101,23 @@ fn rule_table_node_hold() {
 }
 
 #[test]
+fn rule_table_grayscale_8bit() {
+    let t = Table::parse("grayscale_8bit", include_str!("../tests/rules/grayscale_8bit.tsv"));
+    for row in &t.rows {
+        // the level in red of a colour, and as a grey image (computed on one channel)
+        let (level, weight) = (t.int(row, "level") as f32 / 255.0, t.f32(row, "weight"));
+        for input in [format!("r={level} g=0.3 b=0.7"), format!("gray=1 v={level}")] {
+            let text = format!(
+                "size 4\nmeta compiled \"1\"\nnode 1 color {input} format=\"u8_compiled\"\n\
+                 node 2 grayscale_conversion in=@1 r={weight} g=0 b=0 limit=1 format=\"u8_compiled\"\noutput o 2\n"
+            );
+            let got = crate::graph::Graph::parse(&text).unwrap().evaluate(None).unwrap()["o"].px[0][0];
+            assert_eq!((got * 255.0).round() as u64, t.int(row, "out"), "grayscale_8bit {row:?} {input}");
+        }
+    }
+}
+
+#[test]
 fn rule_table_bilinear_read() {
     let t = Table::parse("bilinear_read", include_str!("../tests/rules/bilinear_read.tsv"));
     for row in &t.rows {

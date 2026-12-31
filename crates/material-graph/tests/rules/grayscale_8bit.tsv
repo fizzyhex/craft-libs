@@ -1,0 +1,20 @@
+# Rule: a grayscale conversion that holds 8 bits (0x09): the weighted sum goes to 16 bits as a 16-bit node holds it, a tie
+# going down, and from there to 8 bits as an 8-bit node holds it (node_hold.tsv). Only a tie shows it: 15.5 levels give 15,
+# where a sum taken to 16 bits half up would give 16.
+# Source: levels 59 to 64 at a weight of 0.25, inferred from stored results of an imported graph that normalises a normal in
+# 8 bits: the squared length's quarter picks the scale, and the blue stored for each of these levels is the one this output
+# gives (62 seen on 230000 pixels; the other levels come out the same either way). Rounding the 16 bits down altogether fits
+# as well: nothing seen tells the two apart. The rows at a weight of 1 only keep a level what it is.
+# Tolerance: exact.
+# Columns: level = k of the input k/255; weight; out = k of the output k/255.
+level	weight	out
+59	0.25	15
+60	0.25	15
+61	0.25	15
+62	0.25	15
+63	0.25	16
+64	0.25	16
+0	1	0
+62	1	62
+127	1	127
+255	1	255

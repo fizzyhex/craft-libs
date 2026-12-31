@@ -308,6 +308,32 @@ mod tests {
         }
     }
 
+    /// An 8-bit conversion holds its sum in two steps, which the colour pass does not know: the CPU computes it, also when
+    /// its input is on the GPU.
+    #[test]
+    fn an_eight_bit_grayscale_conversion_stays_on_the_cpu() {
+        let Some(gpu) = crate::headless::Headless::new().unwrap() else { return };
+        let nodes = Arc::new(Nodes::default());
+        let ctx = EvalContext { accelerator: Some(Arc::new(gpu.accelerator())), profiler: Some(nodes.clone()), ..Default::default() };
+        let input = Tex::from_fn(1024, 1024, |u, v| [(u * 255.0).floor() / 255.0, (v * 255.0).floor() / 255.0, 0.5, 1.0]);
+        for (format, resident) in [("u8_compiled", None), ("u16_compiled", Some(&1))] {
+            let graph = Graph::parse(&format!(
+                "format 3\nsize 1024\nmeta compiled \"1\"\nnode 1 input idx=0 format=\"u16_compiled\"\n\
+                 node 2 blend fg=@1 bg=@1 mode=\"switch\" alpha_mode=1 opacity=0.5 format=\"u16_compiled\"\n\
+                 node 3 grayscale_conversion in=@2 r=0.25 g=0 b=0 limit=1 format=\"{format}\"\noutput out 3\n"
+            ))
+            .unwrap();
+            nodes.0.lock().unwrap().clear();
+            let cpu = &graph.evaluate_with_inputs(None, &[Some(input.clone())]).unwrap()["out"];
+            let gpu = &graph.evaluate_in(&ctx, None, &[Some(input.clone())]).unwrap()["out"];
+            let seen = nodes.0.lock().unwrap();
+            assert_eq!(seen.get("blend"), Some(&1), "{format}: {seen:?}");
+            assert_eq!(seen.get("grayscale_conversion"), resident, "{format}: {seen:?}");
+            let max = cpu.px.iter().zip(&gpu.px).map(|(a, b)| ((a[0] - b[0]).abs() * 65535.0).round() as u32).max().unwrap_or_default();
+            assert!(max <= u32::from(resident.is_some()), "{format}: {max} u16 steps");
+        }
+    }
+
     #[test]
     fn compiled_color_warps_match_the_cpu_through_blends() {
         let Some(gpu) = crate::headless::Headless::new().unwrap() else { return };
