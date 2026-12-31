@@ -188,3 +188,13 @@ fn rule_table_pattern_shape() {
         }
     }
 }
+
+#[test]
+fn rule_table_levels_equal_bounds() {
+    let t = Table::parse("levels_equal_bounds", include_str!("../tests/rules/levels_equal_bounds.tsv"));
+    for row in &t.rows {
+        let bound = t.f32(row, "bound");
+        let got = crate::atomic::levels_value(t.int(row, "value_16") as f32 / 65535.0, &[bound, bound, 0.5, 0.0, 1.0]);
+        assert!((got - t.f32(row, "out")).abs() <= 0.002, "levels_equal_bounds {row:?}: got {got}");
+    }
+}

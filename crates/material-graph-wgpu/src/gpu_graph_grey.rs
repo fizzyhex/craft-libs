@@ -597,6 +597,49 @@ output twice 5
     }
 
     #[test]
+    fn levels_with_equal_bounds_ramp_alike_on_the_cpu_and_the_gpu() {
+        let Ok(gpu) = crate::headless::Headless::new() else { return };
+
+        #[derive(Default)]
+        struct Levels(AtomicUsize);
+
+        impl Profiler for Levels {
+            fn enabled(&self) -> bool {
+                false
+            }
+
+            fn span(&self, _: &str) -> Box<dyn std::any::Any + Send> {
+                Box::new(())
+            }
+
+            fn resident_node(&self, _: u32, kind: &str) {
+                if kind == "levels_mid" {
+                    self.0.fetch_add(1, Relaxed);
+                }
+            }
+        }
+
+        let nodes = Arc::new(Levels::default());
+        let context = EvalContext { accelerator: Some(Arc::new(gpu.accelerator())), profiler: Some(nodes.clone()), ..Default::default() };
+        // steps around the bound, one each column
+        for (bound, first) in [("0", 0), ("0.5", 32_760), ("1", 65_520)] {
+            let graph = Graph::parse(&format!(
+                "format 3\nsize 1024\nmeta compiled \"1\"\nnode 1 input idx=0 gray=1 format=\"u16_compiled\"\n\
+                 node 2 levels_mid in=@1 low={bound} high={bound} format=\"u16_compiled\"\noutput out 2\n"
+            ))
+            .unwrap();
+            let input = Tex::gray_fn(1024, 1024, |u, _| (first + (u * 1024.0) as u32 % 16) as f32 / 65535.0);
+            nodes.0.store(0, Relaxed);
+            let cpu = &graph.evaluate_with_inputs(None, &[Some(input.clone())]).unwrap()["out"];
+            let gpu = &graph.evaluate_in(&context, None, &[Some(input)]).unwrap()["out"];
+            assert_eq!(nodes.0.load(Relaxed), 1, "bound {bound}: on the GPU");
+            assert!(cpu.px == gpu.px, "bound {bound}");
+            let partly = cpu.px.iter().any(|p| p[0] > 0.0 && p[0] < 1.0);
+            assert_eq!(partly, bound != "1", "bound {bound}: values just above it come out partly up");
+        }
+    }
+
+    #[test]
     fn imported_masked_blends_keep_binary_alpha_and_match_the_cpu() {
         let Ok(gpu) = crate::headless::Headless::new() else { return };
         let nodes = Arc::new(Blends::default());

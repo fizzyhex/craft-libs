@@ -46,9 +46,12 @@ const TIE_SLACK: f64 = 1e-6;
 /// Levels: the midpoint sets a power of `1 + 16 |mid - 0.5|`. Measurement "Compiled opcodes onto native atomics" (levels:
 /// "power 1+16|mid-.5| measured").
 const LEVELS_MID_POWER: f32 = 16.0;
-/// Levels with low and high this close is a step (a guard; the step itself: measurement "Fx-map frames, draw order and small
-/// rules" › "Parameters and levels").
-const LEVELS_STEP_SLACK: f32 = 1e-6;
+/// Levels with low and high this close count as equal (a guard).
+const LEVELS_EQUAL_SLACK: f32 = 1e-6;
+/// Levels with low = high rise from the bound over this width. Measurement "Fx-map frames, draw order and small rules" ›
+/// "Parameters and levels" read it as a step, a value right on the bound being below; the width is fitted to stored results,
+/// where values one or a few 16-bit steps above the bound come out partly up (`tests/rules/levels_equal_bounds.tsv`).
+const LEVELS_EQUAL_RAMP: f32 = 1e-4;
 /// HSL: twice a parameter's distance from 0.5 is added. Not measured; from the compiled format's node, a guess.
 const HSL_SHIFT_GAIN: f32 = 2.0;
 
@@ -1842,8 +1845,11 @@ pub fn levels_value(v: f32, q: &[f32; 5]) -> f32 {
 pub fn levels_value_unbounded(v: f32, q: &[f32; 5]) -> f32 {
     let [lo, hi, mid, ol, oh] = *q;
     let d = hi - lo;
-    // low = high: a step, and a value right on it is below (measured at 0, 0.5 and 1)
-    let t = if d.abs() < LEVELS_STEP_SLACK { if v > hi { 1.0 } else { 0.0 } } else { ((v - lo) / d).clamp(0.0, 1.0) };
+    // low = high: a ramp that starts at the bound, so a value right on it is 0 (measured at 0, 0.5 and 1), and is 1 from
+    // `LEVELS_EQUAL_RAMP` above it: a step to all but values a few 16-bit steps up. Bounds that differ by more than the
+    // slack, also by less than the ramp, or with low above high, keep their own distance: nothing is measured there.
+    let d = if d.abs() < LEVELS_EQUAL_SLACK { LEVELS_EQUAL_RAMP } else { d };
+    let t = ((v - lo) / d).clamp(0.0, 1.0);
     let k = 1.0 + LEVELS_MID_POWER * (mid - 0.5).abs();
     let gamma = if mid < 0.5 { 1.0 / k } else { k };
     ol + (oh - ol) * math::powf(t, gamma)

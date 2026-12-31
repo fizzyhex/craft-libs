@@ -1,0 +1,23 @@
+# Rule: levels whose low and high are the same value: t = (v - bound) / 0.0001 limited to 0..1. A value right on the bound
+# is 0; one 16-bit step above it is 0.1526, not 1.
+# Source: the rows with v on the bound or far from it: measurement "Fx-map frames, draw order and small rules" >
+# "Parameters and levels" (read there as a step). The width of the ramp is fitted, not read directly: in two unrelated
+# imported graphs the error against the stored result, over widths from 0.00002 to 0.001, is least at 0.0001 (roughness
+# 26.77 to 0.38 and height 0.045 to 0.034, in 8-bit steps). The rows between are the rule worked out at that width.
+# Not covered: bounds that differ, by however little, and low above high.
+# Tolerance: 0.002.
+# Columns: bound = low = high; value_16 = k of the input k/65535; out = t.
+bound	value_16	out
+0	0	0
+0	1	0.1526
+0	3	0.4578
+0	6	0.9155
+0	7	1
+0	65535	1
+0.5	32767	0
+0.5	32768	0.0763
+0.5	32769	0.2289
+0.5	32775	1
+0.5	0	0
+1	65535	0
+1	65534	0
