@@ -11,10 +11,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc as Rc;
 
 /// What a node's text leaves out. Distance: 10, measurement "Operations identified, by fitting" (0x2a "Default distance 10").
-/// Normal: 1, the same section (0x25 "default 1"). Emboss: 1, no measurement, a guess.
+/// Normal: 1, the same section (0x25 "default 1"). Emboss: 5, measured on the one graph found without it, a wood: of 1 to 16, 5 is
+/// nearest to the stored colours (0.45 of 255; 4.5 gives 0.58, 5.5 gives 0.55, 1 gives 3.85). A file leaves a parameter out at its
+/// default, and six graphs write an emboss's intensity of 1.
 const DISTANCE_DEFAULT: f32 = 10.0;
 const NORMAL_DEFAULT_INTENSITY: f32 = 1.0;
-const EMBOSS_DEFAULT_INTENSITY: f32 = 1.0;
+const EMBOSS_DEFAULT_INTENSITY: f32 = 5.0;
 /// A distance mask's pixel is set from this value on. Measurement "Operations identified, by fitting" (0x2a: "to the nearest
 /// pixel >= 0.5").
 const DISTANCE_SET_FROM: f32 = 0.5;
@@ -53,7 +55,7 @@ pub const SPECS: &[Spec] = &[
         kind: "emboss_map",
         req: &["in", "map"],
         opt: &[],
-        doc: "adds the slope of map along a direction: intensity (default 1, scaled by width/256), angle (turns), aspect_x aspect_y",
+        doc: "adds the slope of map along a direction: intensity (default 5, scaled by width/256), angle (turns), aspect_x aspect_y",
     },
     Spec {
         kind: "gradient_dynamic",
@@ -781,6 +783,14 @@ mod tests {
         // along x the ramp has no slope
         let t = eval(&format!("{ramp}node 3 emboss_map in=@2 map=@1 intensity=16\noutput o 3\n"));
         assert!((t.px[20 * 64 + 5][0] - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn an_emboss_without_an_intensity_has_five() {
+        let ramp = "subgraph c\nmeta kind \"function\"\nnode 2 f_pos\nnode 3 f_swizzle a=@2 mask=\"x\"\nnode 1 f_out in=@3\nend\nnode 1 pixel_processor fn=\"c\"\nnode 2 color r=0.5 g=0.5 b=0.5\n";
+        let at = |intensity: &str| eval(&format!("{ramp}node 3 emboss_map in=@2 map=@1{intensity}\noutput o 3\n")).px[20 * 64 + 5][0];
+        assert_eq!(at(""), at(" intensity=5"));
+        assert!(at("") - 0.5 > 3.0 * (at(" intensity=1") - 0.5));
     }
 
     #[test]

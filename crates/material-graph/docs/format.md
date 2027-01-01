@@ -218,7 +218,7 @@ programs (`meta kind "patterns"`) by `pattern_program`. The tables below are the
 | `triangle_strips` |  | white triangle strips on black: strips="...", each strip hex digits, 8 per vertex (yyyyxxxx, 0..ffff across the image), strips apart by a space |
 | `distance_map` | in, source (optional) | distance from the mask's bright pixels: distance (reach in 1/256 of the image, default 10), aspect_x aspect_y, tile_x tile_y (1, the default: across the image's edge); with a source, the colour of the nearest mask pixel, fade=1 fading it out with distance |
 | `normal_map` | in | tangent-space normals from a height: intensity (default 1, scaled by width/256), flip_y, alpha=1 keeps the height in alpha, aspect_x aspect_y |
-| `emboss_map` | in, map | adds the slope of map along a direction: intensity (default 1, scaled by width/256), angle (turns), aspect_x aspect_y |
+| `emboss_map` | in, map | adds the slope of map along a direction: intensity (default 5, scaled by width/256), angle (turns), aspect_x aspect_y |
 | `gradient_dynamic` | in, grad | look up the grad image with the input: in picks the column (vertical=1 the row), position the other coordinate |
 
 ### Atomic image nodes
