@@ -190,6 +190,13 @@ pub enum ResidentColorPass<'a> {
         invert: [bool; 4],
         alpha: Option<f32>,
     },
+    /// Each channel of a `source` held in whole steps through a table of its own: the output's 16-bit step for every
+    /// step of the source. Refused for a [`ColorInput::Host`], whose floats need not be whole steps.
+    Levels {
+        source: ColorInput<'a>,
+        curves: [Vec<u16>; 4],
+        alpha: Option<f32>,
+    },
 }
 
 pub enum ResidentColorOutput {

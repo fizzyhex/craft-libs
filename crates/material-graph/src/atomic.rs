@@ -1019,6 +1019,19 @@ pub(crate) fn levels_mid_curve(n: &Node, div: f32, alpha: f32, steps: &crate::te
     Some((curve, alpha))
 }
 
+/// The exact output step for every input step `0..=div` of each channel of a compiled 16-bit levels node, its channels
+/// apart. `None` for settings that aren't finite.
+pub(crate) fn levels_mid_curves(n: &Node, div: f32, steps: &crate::tex::Steps) -> Option<[Vec<u16>; 4]> {
+    let (params, float) = levels_params(n);
+    if !matches!(div, 255.0 | 65535.0) || !params.iter().flatten().all(|value| value.is_finite()) {
+        return None;
+    }
+    let level = if float { levels_value_unbounded } else { levels_value };
+    let curve = |q: &[f32; 5]| (0..=div as u16).map(|i| steps.step(level(f32::from(i) / div, q))).collect::<Option<Vec<_>>>();
+    let [r, g, b, a] = &params;
+    Some([curve(r)?, curve(g)?, curve(b)?, curve(a)?])
+}
+
 /// A matrix that only flips or swaps the axes.
 fn is_axis_swap(m: [f32; 4]) -> bool {
     let unit = |a: f32, b: f32| (a.abs() == 1.0 && b == 0.0) || (a == 0.0 && b.abs() == 1.0);

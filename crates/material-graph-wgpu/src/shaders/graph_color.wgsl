@@ -3,7 +3,7 @@ struct Params {
     formats: vec4u, // front, back, mask, mask present
     alphas: vec4f, // packed grayscale alphas, opacity
     weights: vec4f, // grayscale weights, warp intensity/offset/aspect, or affine offset
-    control: vec4u, // blend alpha mode or warp map dimensions and wrapping axes
+    control: vec4u, // blend alpha mode, warp map dimensions and wrapping axes, or steps per levels table
     direction: vec4f, // warp direction or affine matrix
 }
 
@@ -175,6 +175,29 @@ fn shuffled(i: u32) -> vec4f {
     return result;
 }
 
+// A pixel's channels as the whole steps they are held in: grey (formats 0 and 1) or packed color (3).
+fn steps_of(i: u32) -> vec4u {
+    if params.formats.x == 3u {
+        let rg = front[i * 2u];
+        let ba = front[i * 2u + 1u];
+        return vec4u(rg & 0xffffu, rg >> 16u, ba & 0xffffu, ba >> 16u);
+    }
+    let step = (front[i / 2u] >> ((i & 1u) * 16u)) & 0xffffu;
+    return vec4u(vec3u(step), u32(params.alphas.x) * (params.control.x - 1u));
+}
+
+// The tables of the four channels follow each other in `back`, two steps to a word.
+fn level_of(channel: u32, step: u32) -> u32 {
+    let at = channel * params.control.x + step;
+    return (back[at / 2u] >> ((at & 1u) * 16u)) & 0xffffu;
+}
+
+fn write_levels(i: u32) {
+    let steps = steps_of(i);
+    output[i * 2u] = packed(vec2u(level_of(0u, steps.r), level_of(1u, steps.g)));
+    output[i * 2u + 1u] = packed(vec2u(level_of(2u, steps.b), level_of(3u, steps.a)));
+}
+
 // 3/4 of the nearer pixel and 1/4 of the farther, each product rounded on its own as the CPU's are.
 fn near_far(near: vec4f, far: vec4f) -> vec4f {
     let xy = individual_product(near.xy, vec2f(0.75)) + individual_product(far.xy, vec2f(0.25));
@@ -257,6 +280,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             let p = vec2u(id.x * 2u, id.y);
             write_spatial(i, doubled_at(p));
             write_spatial(i + 1u, doubled_at(p + vec2u(1u, 0u)));
+        }
+        case 7u: {
+            write_levels(i);
+            write_levels(i + 1u);
         }
         default: {
             let a = pixel(0u, i);

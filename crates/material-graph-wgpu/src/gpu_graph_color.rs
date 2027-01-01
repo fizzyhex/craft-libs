@@ -23,6 +23,7 @@ const DIRECTIONAL_WARP: u32 = 3;
 const WRAPPED_AFFINE: u32 = 4;
 const CHANNEL_SHUFFLE: u32 = 5;
 const DOUBLING: u32 = 6;
+const LEVELS: u32 = 7;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -72,6 +73,7 @@ impl ColorRasterizer {
     pub(crate) fn render(&self, pass: ResidentColorPass<'_>, pool: &GreyRasterizer, cancel: &Cancel) -> Result<Option<ResidentColorOutput>, String> {
         let mut params = Params::default();
         let mut size = None;
+        let mut table = Vec::new();
         let (front, back, mask, op, alpha) = match pass {
             ResidentColorPass::Blend { foreground, background, mask, mode, opacity, alpha_mode, alpha } => {
                 params.extent[3] = mode;
@@ -120,6 +122,19 @@ impl ColorRasterizer {
                 params.extent[3] = u32::from(axes[0]) | (u32::from(axes[1]) << 1);
                 (source, None, None, DOUBLING, alpha)
             }
+            ResidentColorPass::Levels { source, curves, alpha } => {
+                let steps = match source {
+                    ColorInput::Grey(image) => image.info().2 as usize + 1,
+                    ColorInput::Device(_) => 1 << 16,
+                    ColorInput::Host(_) => return Ok(None),
+                };
+                if curves.iter().any(|curve| curve.len() != steps) {
+                    return Ok(None);
+                }
+                params.control[0] = steps as u32;
+                table = curves.concat();
+                (source, None, None, LEVELS, alpha)
+            }
         };
         let [w, h] = size.unwrap_or_else(|| input_size(front));
         if cancel.is_cancelled() || !(2..=8192).contains(&w) || !w.is_multiple_of(2) || !(1..=8192).contains(&h) {
@@ -167,8 +182,15 @@ impl ColorRasterizer {
                 contents: bytemuck::bytes_of(&params),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
-            let buffers =
-                [&settings, &front.buffer, &back.as_ref().unwrap_or(&front).buffer, &mask.as_ref().unwrap_or(&front).buffer, &output.buffer];
+            let table = (!table.is_empty()).then(|| {
+                self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("resident graph color tables"),
+                    contents: bytemuck::cast_slice(&table),
+                    usage: wgpu::BufferUsages::STORAGE,
+                })
+            });
+            let second = table.as_ref().unwrap_or(&back.as_ref().unwrap_or(&front).buffer);
+            let buffers = [&settings, &front.buffer, second, &mask.as_ref().unwrap_or(&front).buffer, &output.buffer];
             let entries = std::array::from_fn::<_, 5, _>(|i| wgpu::BindGroupEntry { binding: i as u32, resource: buffers[i].as_entire_binding() });
             let binding = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("resident graph color inputs"),
@@ -385,6 +407,38 @@ output out 4
         assert_eq!((gpu.w, gpu.h, gpu.px.len()), (cpu.w, cpu.h, cpu.px.len()));
         let mismatch = cpu.px.iter().zip(&gpu.px).position(|(a, b)| a != b);
         assert_eq!(mismatch, None, "first mismatched RGBA pixel");
+    }
+
+    /// Levels that treat the channels apart, of a grey image (16- and 8-bit, opaque and clear) and of a colour one: every
+    /// value is a whole step, so the same bits as the CPU's.
+    #[test]
+    fn levels_of_each_channel_match_the_cpu_bit_for_bit_on_the_gpu() {
+        let Ok(gpu) = crate::headless::Headless::new() else { return };
+        let nodes = Arc::new(Nodes::default());
+        let context = EvalContext { accelerator: Some(Arc::new(gpu.accelerator())), profiler: Some(nodes.clone()), ..Default::default() };
+        let tint = "low_r=0.1 high_r=0.8 mid_r=0.3 low_g=0.9 high_g=0.2 mid_g=0.7 mid_b=0.55 out_low_b=-0.275 out_high_b=1.225";
+        let graph = Graph::parse(&format!(
+            "format 3\nsize 1024\nmeta compiled \"1\"\n\
+             node 1 input idx=0 gray=1 format=\"u16_compiled\"\nnode 2 input idx=1 gray=1 format=\"u8_compiled\"\n\
+             node 3 levels_mid in=@1 {tint} format=\"u16_compiled\"\n\
+             node 4 levels_mid in=@2 {tint} out_low_a=1 out_high_a=0 format=\"u16_compiled\"\n\
+             node 5 blend fg=@3 bg=@4 mode=\"switch\" alpha_mode=0 opacity=0.37 format=\"u16_compiled\"\n\
+             node 6 levels_mid in=@5 low_r=0.4 high_r=0.4 mid_g=0.2 out_low_a=0.25 out_high_a=0.75 format=\"u16_compiled\"\n\
+             output a 3\noutput b 4\noutput c 6\n"
+        ))
+        .unwrap();
+        let inputs = [
+            Some(Tex::gray_fn(1024, 1024, |u, v| (u + v * 1023.0) / 1024.0)),
+            Some(Tex::gray_fn(1024, 1024, |u, v| ((u * 9.0 + v).fract() * 255.0).round() / 255.0)),
+        ];
+        let cpu = graph.evaluate_with_inputs(None, &inputs).unwrap();
+        let gpu = graph.evaluate_in(&context, None, &inputs).unwrap();
+        let seen = nodes.0.lock().unwrap();
+        assert_eq!(seen.get("levels_mid"), Some(&3), "{seen:?}");
+        for name in ["a", "b", "c"] {
+            let mismatch = cpu[name].px.iter().zip(&gpu[name].px).position(|(a, b)| a.map(f32::to_bits) != b.map(f32::to_bits));
+            assert_eq!(mismatch.map(|i| (i, cpu[name].px[i], gpu[name].px[i])), None, "{name}");
+        }
     }
 
     #[test]

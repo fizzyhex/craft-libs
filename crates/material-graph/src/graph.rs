@@ -5406,13 +5406,20 @@ fn compute_resident_image(
     if let Some(image) = compute_resident_grey(id, n, ins, ctx, format.steps.as_ref())? {
         return Ok(Some(NodeValue::Device(Arc::new(DeviceValue { image, host: OnceLock::new() }))));
     }
-    compute_resident_color(id, n, ins, ctx, format.code)
+    compute_resident_color(id, n, ins, ctx, format.code, format.steps.as_ref())
 }
 
-fn compute_resident_color(id: u32, n: &Node, ins: &BTreeMap<String, NodeValue>, ctx: &Ctx<'_>, format: u32) -> Result<Option<NodeValue>, Error> {
+fn compute_resident_color(
+    id: u32,
+    n: &Node,
+    ins: &BTreeMap<String, NodeValue>,
+    ctx: &Ctx<'_>,
+    format: u32,
+    steps: Option<&crate::tex::Steps>,
+) -> Result<Option<NodeValue>, Error> {
     let Some(accelerator) = &ctx.ec.accelerator else { return Ok(None) };
     if format != crate::measured::COMPILED_16_BIT
-        || !matches!(n.kind.as_str(), "blend" | "grayscale_conversion" | "dir_warp" | "transform_matrix" | "channel_shuffle")
+        || !matches!(n.kind.as_str(), "blend" | "grayscale_conversion" | "dir_warp" | "transform_matrix" | "channel_shuffle" | "levels_mid")
         || rolls(n)
     {
         return Ok(None);
@@ -5487,6 +5494,17 @@ fn compute_resident_color(id: u32, n: &Node, ins: &BTreeMap<String, NodeValue>, 
         .map(|alpha| if invert[3] { 1.0 - alpha } else { alpha })
         .filter(|alpha| crate::tex::grey_alpha_ok(*alpha));
         ResidentColorPass::ChannelShuffle { first, second, sources, invert, alpha }
+    } else if n.kind == "levels_mid" {
+        let (Some(source), Some(steps)) = (input("in"), steps) else { return Ok(None) };
+        let div = match source {
+            ColorInput::Grey(image) => image.info().2,
+            ColorInput::Device(_) => crate::measured::STEPS_16 as f32,
+            // floats, each its own value
+            ColorInput::Host(_) => return Ok(None),
+        };
+        let Some(curves) = crate::atomic::levels_mid_curves(n, div, steps) else { return Ok(None) };
+        let alpha = binary_alpha(source).and_then(|alpha| curves[3].get((alpha * div) as usize)).map(|&step| f32::from(step) / steps.div);
+        ResidentColorPass::Levels { source, curves, alpha: alpha.filter(|alpha| crate::tex::grey_alpha_ok(*alpha)) }
     } else {
         let (Some(foreground), Some(background)) = (input("fg"), input("bg")) else { return Ok(None) };
         let mask = if n.ins.contains_key("mask") {
