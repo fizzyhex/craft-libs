@@ -653,7 +653,7 @@ fn gpu_turn(x: f64) -> f64 {
 }
 
 /// atan2 as compiled graphs compute it (measured, every bit of a float on a full circle of points): a polynomial of degree 4 in
-/// min(|x|, |y|) / max(|x|, |y|), up to 0.00024 away from the true angle, folded by octant.
+/// min(|x|, |y|) / max(|x|, |y|), up to 0.00024 away from the true angle, folded by octant. A pixel processor's functions don't do this.
 fn engine_atan2(y: f64, x: f64) -> f64 {
     let (ax, ay) = (x.abs() as f32, y.abs() as f32);
     if ax == 0.0 && ay == 0.0 {

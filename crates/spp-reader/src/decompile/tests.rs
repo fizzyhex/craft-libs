@@ -244,6 +244,23 @@ fn a_remainder_by_zero_is_very_low_only_where_it_places_a_pixel_processors_neare
 }
 
 #[test]
+fn an_angle_is_accurate_in_a_pixel_processor_and_the_polynomial_in_a_parameter() {
+    use crate::decode::graph_package::compiled::{Instr, Operands};
+    let ins = |op, components, operands| Instr { op, components, ty: 9, operands };
+    let instrs = vec![ins(0x00, 2, Operands::Constant(vec![0x3f80_0000, 0x4000_0000])), ins(0x2d, 1, Operands::Refs(vec![0]))];
+    let text = |mode| {
+        let mut fns = Functions::default();
+        fns.rand.mode = mode;
+        fns.function(&Expr { offset: 0, end: 0, instrs: instrs.clone() }, &description(), None);
+        fns.subgraphs[0].1.clone()
+    };
+    let pixel = text(super::functions::rand_mode::PIXEL);
+    assert!(pixel.contains("f_atan2 ") && !pixel.contains("f_atan2_approx"), "{pixel}");
+    let parameter = text(super::functions::rand_mode::PARAMETER);
+    assert!(parameter.contains("f_atan2_approx "), "{parameter}");
+}
+
+#[test]
 fn the_first_operand_of_a_sequence_runs_only_for_its_sets() {
     use crate::decode::graph_package::compiled::{Instr, Operands};
     let ins = |op, operands| Instr { op, components: 1, ty: 9, operands };

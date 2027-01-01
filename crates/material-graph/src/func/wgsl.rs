@@ -439,7 +439,7 @@ fn binary(op: B, a: &str, b: &str, n: usize) -> Option<String> {
         B::Pow => map("tc_pow"),
         B::Min => call("min"),
         B::Max => call("max"),
-        B::Atan2 => call("atan2"),
+        B::Atan2 => map("tc_atan2_exact"),
         B::Atan2Approx => map("tc_atan2"),
         B::Step => call("step"),
         B::Dot if n == 1 => format!("{a} * {b}"),

@@ -162,6 +162,12 @@ impl RandUse {
             _ => ("f_cos_poly", "f_sin_poly"),
         }
     }
+
+    /// The node name of atan2 here. A pixel processor has the accurate angle (measured on stored results: in a cork that turns texels by
+    /// it the error is smallest at the true angle and excludes the polynomial's 2.4e-4 rad); elsewhere the engine's polynomial.
+    fn atan2(&self) -> &'static str {
+        if self.mode == rand_mode::PIXEL { "f_atan2" } else { "f_atan2_approx" }
+    }
 }
 
 /// For each instruction of `e`, whether running it changes something besides giving a value: a `set`, anywhere below it. Measured:
@@ -830,7 +836,7 @@ impl Builder<'_, '_> {
         let (x, y) = (self.next_helper(), self.next_helper());
         let _ = writeln!(self.out, "node {x} f_swizzle a=@{} mask=\"x\"", self.operand(refs, 0));
         let _ = writeln!(self.out, "node {y} f_swizzle a=@{} mask=\"y\"", self.operand(refs, 0));
-        format!("f_atan2_approx a=@{y} b=@{x}")
+        format!("{} a=@{y} b=@{x}", self.rand.atan2())
     }
 
     /// Polar to cartesian: a length and an angle as a 2D vector, with this expression's cos and sin.

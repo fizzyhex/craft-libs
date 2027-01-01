@@ -115,6 +115,12 @@ fn tc_atan2(y: f32, x: f32) -> f32 {
     return select(angle, -angle, y < 0.0);
 }
 
+// WGSL leaves the angle of (0, 0) undefined; it is 0 on the CPU
+fn tc_atan2_exact(y: f32, x: f32) -> f32 {
+    if (x == 0.0 && y == 0.0) { return 0.0; }
+    return atan2(y, x);
+}
+
 fn tc_smooth(lo: f32, hi: f32, x: f32) -> f32 {
     let t = select(saturate((x - lo) / (hi - lo)), step(lo, x), abs(hi - lo) < 1e-12);
     return t * t * (3.0 - 2.0 * t);

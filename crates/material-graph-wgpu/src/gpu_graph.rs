@@ -748,6 +748,28 @@ mod tests {
     }
 
     #[test]
+    fn the_angle_of_a_point_matches_the_cpu_on_the_gpu() {
+        let Ok(gpu) = crate::headless::Headless::new() else { return };
+        // every point from -256 to 255 along both axes, (0, 0) and the axes themselves included
+        let graph = Graph::parse(
+            "size 512\nsubgraph example\nmeta kind \"function\"\nmeta float32 \"1\"\nnode 1 f_pos\nnode 2 f_float v=512\nnode 3 f_mul a=@1 b=@2\n\
+             node 4 f_floor a=@3\nnode 5 f_float v=256\nnode 6 f_sub a=@4 b=@5\nnode 7 f_swizzle a=@6 mask=\"x\"\nnode 8 f_swizzle a=@6 mask=\"y\"\n\
+             node 9 f_atan2 a=@8 b=@7\nnode 10 f_out in=@9\nend\nnode 1 pixel_processor fn=\"example\"\noutput out 1\n",
+        )
+        .unwrap();
+        let program = compile_named(&graph.subgraphs, "example").unwrap();
+        let environment = FnEnv::new([512.0, 512.0]);
+        let cancel = Cancel::new();
+        let request = PixelRequest { program: &program, environment: &environment, size: [512, 512], cancel: &cancel };
+        let Some(PixelOutput::Grey(pixels)) = gpu.accelerator().pixel(request).unwrap() else { panic!("the angle must run on the GPU") };
+        let expected = Grey::from_fn(512, 512, |u, v| program.run(&environment, [f64::from(u), f64::from(v)]).unwrap().as_f32());
+        // well below what the polynomial of f_atan2_approx is off (2.4e-4)
+        let worst = expected.px.iter().zip(&pixels.px).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(worst < 2e-5, "{worst}");
+        assert_eq!(pixels.px[256 * 512 + 256], 0.0);
+    }
+
+    #[test]
     fn imported_pixel_program_binds_indexed_random_initializers() {
         let Ok(gpu) = crate::headless::Headless::new() else { return };
         let backend = gpu.accelerator();
