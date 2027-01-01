@@ -9,7 +9,8 @@
 //! * integers only widen to floats; a float needs `f_to_int` to become an integer;
 //! * a scalar combines with a vector of any size, two vectors need the same size;
 //! * no operation produces NaN or infinity: division by zero, `sqrt` of a negative number, `log` of zero and the like
-//!   give 0, inverse trigonometric inputs are clamped;
+//!   give 0, inverse trigonometric inputs are clamped; the operators of compiled graphs (`f_div_large`, `f_log_floor`,
+//!   `f_mod_low`) give a very large or very low number there;
 //! * nodes are evaluated on demand and once per run; each pass of a loop starts anew (an `f_set` does not: what was
 //!   computed from a variable before it keeps its value, as measured against the engine).
 
@@ -37,6 +38,13 @@ use std::sync::Arc;
 /// at the limit.
 const HUGE: f64 = 1e30;
 
+/// The texel a nearest read that repeats the image wants, before it is wrapped. One too far out to count (in the shaders'
+/// 32 bits), as `f_mod_low` leads to, is the first, whatever the image's size.
+#[inline(always)]
+fn wrapped_index(i: f32) -> i64 {
+    if i.abs() < 2_147_483_648.0 { i as i64 } else { 0 }
+}
+
 /// A pixel of `t` at (u, v): `filter` bit 0 bilinear, else nearest; bit 1 keep the edge, else repeat. The reference
 /// reads with it, the programs with [`sample_px`].
 #[cfg(test)]
@@ -44,8 +52,8 @@ fn sample_filtered(t: ImgRef, u: f32, v: f32, filter: u32) -> [f32; 4] {
     let (u, v) = if filter & 2 != 0 { (u.clamp(0.0, 1.0), v.clamp(0.0, 1.0)) } else { (u, v) };
     if filter & 1 == 0 {
         let at = |a: f32, n: usize| {
-            let i = (a * n as f32).floor() as i64;
-            if filter & 2 != 0 { i.clamp(0, n as i64 - 1) } else { i }
+            let i = (a * n as f32).floor();
+            if filter & 2 != 0 { (i as i64).clamp(0, n as i64 - 1) } else { wrapped_index(i) }
         };
         return t.at(at(u, t.w()), at(v, t.h()));
     }
@@ -64,8 +72,8 @@ fn sample_filtered_as<T: Texels>(t: &T, u: f32, v: f32, filter: Option<u32>) -> 
     let (u, v) = if filter & 2 != 0 { (u.clamp(0.0, 1.0), v.clamp(0.0, 1.0)) } else { (u, v) };
     if filter & 1 == 0 {
         let at = |a: f32, n: usize| {
-            let i = (a * n as f32).floor() as i64;
-            if filter & 2 != 0 { i.clamp(0, n as i64 - 1) } else { i }
+            let i = (a * n as f32).floor();
+            if filter & 2 != 0 { (i as i64).clamp(0, n as i64 - 1) } else { wrapped_index(i) }
         };
         return t.at(at(u, t.width()), at(v, t.height()));
     }
@@ -300,6 +308,7 @@ pub const FUNC_SPECS: &[Spec] = &[
     f!("f_div", ["a", "b"], [], "a / b (0 when b is 0; integer division truncates)"),
     f!("f_div_large", ["a", "b"], [], "a / b, very large when b is 0 and a is not (the engine of compiled graphs)"),
     f!("f_mod", ["a", "b"], [], "remainder of a / b with the sign of b (0 when b is 0)"),
+    f!("f_mod_low", ["a", "b"], [], "remainder of a / b with the sign of b, very low when b is 0 (pixel processors of compiled graphs)"),
     f!("f_pow", ["a", "b"], [], "a to the power b"),
     f!("f_min", ["a", "b"], [], "smaller value"),
     f!("f_max", ["a", "b"], [], "larger value"),
@@ -461,6 +470,7 @@ enum B {
     Div,
     DivLarge,
     Mod,
+    ModLow,
     Pow,
     Min,
     Max,
@@ -532,6 +542,7 @@ fn op_of(kind: &str) -> Option<Op> {
         "f_div" => Op::Bin(Div),
         "f_div_large" => Op::Bin(DivLarge),
         "f_mod" => Op::Bin(Mod),
+        "f_mod_low" => Op::Bin(ModLow),
         "f_pow" => Op::Bin(Pow),
         "f_min" => Op::Bin(Min),
         "f_max" => Op::Bin(Max),
@@ -732,6 +743,21 @@ fn div_large(p: f64, q: f64) -> f64 {
     }
 }
 
+/// The remainder, in single precision: 1.0 mod 0.2 is then 0, and not nearly 0.2 (0.2 is a little above 1/5).
+#[inline]
+fn float_mod(p: f64, q: f64) -> f64 {
+    let (p, q) = (p as f32, q as f32);
+    f64::from(p - q * (p / q).floor())
+}
+
+/// The remainder as a compiled graph's pixel processor uses it. By 0 it is no number on a GPU, and an image read at a
+/// position made from it gives the first texel (measured on a noise whose lattice repeats after 0 cells). A number so low
+/// that adding a position to it changes nothing stands in for that: the nearest read takes it to the first texel too.
+#[inline]
+fn mod_low(p: f64, q: f64) -> f64 {
+    if q == 0.0 { -HUGE } else { float_mod(p, q) }
+}
+
 fn binary(op: B, x: &Value, y: &Value) -> Result<Value, String> {
     match op {
         B::And | B::Or | B::Xor => {
@@ -775,15 +801,14 @@ fn binary(op: B, x: &Value, y: &Value) -> Result<Value, String> {
                 p / q
             }
         }),
-        // in single precision for floats: 1.0 mod 0.2 is then 0, and not nearly 0.2 (0.2 is a little above 1/5)
-        B::Mod => map2(&a, &b, both_int, |p, q| {
+        B::ModLow if !both_int => map2(&a, &b, false, mod_low),
+        B::Mod | B::ModLow => map2(&a, &b, both_int, |p, q| {
             if q == 0.0 {
                 0.0
             } else if both_int {
                 p - q * (p / q).floor()
             } else {
-                let (p, q) = (p as f32, q as f32);
-                f64::from(p - q * (p / q).floor())
+                float_mod(p, q)
             }
         }),
         B::Pow => map2(&a, &b, false, |p, q| {

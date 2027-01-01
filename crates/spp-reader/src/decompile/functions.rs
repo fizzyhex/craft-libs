@@ -185,6 +185,39 @@ pub(super) fn has_effect(e: &Expr) -> Vec<bool> {
     out
 }
 
+/// For each instruction of `e`, whether its value only serves to place nearest, repeating image reads: on the way it is moved
+/// between lanes, chosen by a branch, or something is added to it or taken from it.
+fn only_for_position(e: &Expr) -> Vec<bool> {
+    let mut used = vec![false; e.instrs.len()];
+    let mut out = vec![true; e.instrs.len()];
+    // (an instruction's operands stand before it, so all its uses have been seen when its turn comes)
+    for (i, ins) in e.instrs.iter().enumerate().rev() {
+        let here = used.get(i).copied().unwrap_or(false) && out.get(i).copied().unwrap_or(false);
+        if let Some(o) = out.get_mut(i) {
+            *o = here;
+        }
+        let mut operand = |r: u16, place: bool| {
+            if let (Some(u), Some(o)) = (used.get_mut(usize::from(r)), out.get_mut(usize::from(r))) {
+                *u = true;
+                *o &= place;
+            }
+        };
+        match &ins.operands {
+            Operands::Sample(p, _, filter) => operand(*p, *filter == 0),
+            Operands::Refs(refs) => {
+                let passes = matches!(ins.name(), "vector" | "vector3?" | "vector4" | "add" | "sub");
+                for (k, x) in refs.iter().enumerate() {
+                    operand(*x, here && (passes || ins.name() == "ifelse" && k > 0));
+                }
+            }
+            Operands::RefSlot(a, _) => operand(*a, here && ins.name() == "swizzle"),
+            Operands::Loop(refs, _) => refs.iter().for_each(|x| operand(*x, false)),
+            Operands::Constant(_) | Operands::Input(_) | Operands::Slot(_) => {}
+        }
+    }
+    out
+}
+
 /// The `rand` instructions `e` runs, in order, when it computes instruction `root`: operands left to right.
 fn draw_order(e: &Expr, root: usize) -> BTreeMap<usize, u32> {
     fn walk(e: &Expr, effect: &[bool], i: usize, seen: &mut Vec<bool>, order: &mut BTreeMap<usize, u32>) {
@@ -372,6 +405,7 @@ fn build(
         lanes: e.instrs.iter().map(|i| i.components).collect(),
         arms: super::arms::Arms::new(e, &effect),
         effect,
+        for_position: only_for_position(e),
     };
     for (i, ins) in e.instrs.iter().enumerate() {
         let line = b.instruction(i, ins);
@@ -398,6 +432,8 @@ struct Builder<'a, 'o> {
     lanes: Vec<u8>,
     /// See [`has_effect`].
     effect: Vec<bool>,
+    /// See [`only_for_position`].
+    for_position: Vec<bool>,
     arms: super::arms::Arms<'a>,
 }
 
@@ -489,6 +525,10 @@ impl Builder<'_, '_> {
             ("cartesian", _) => self.cartesian(&refs),
             ("rand", _) => self.random(i, &refs),
             ("samplelum" | "samplecol", Operands::Sample(p, img, f)) => self.sample(ins, *p, *img, *f),
+            // measured where the remainder only leads to nearest reads, as a noise's lattice does
+            ("mod", _) if self.rand.mode == rand_mode::PIXEL && self.for_position.get(i).copied().unwrap_or(false) => {
+                format!("f_mod_low a=@{} b=@{}", r(0), r(1))
+            }
             (name, _) => self.simple_op(ins, name, &refs),
         }
     }

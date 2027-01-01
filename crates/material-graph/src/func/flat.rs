@@ -5,7 +5,7 @@
 //! interpreter's computes, rounding included.
 
 use super::code::NONE;
-use super::{B, FnEnv, HUGE, Num, U, Value, clean, div_large, engine_atan2, engine_sin, gpu_turn, sample_filtered_as};
+use super::{B, FnEnv, HUGE, Num, U, Value, clean, div_large, engine_atan2, engine_sin, float_mod, gpu_turn, mod_low, sample_filtered_as};
 use crate::lcg_rand as sr;
 use crate::math;
 use crate::noise::rnd;
@@ -425,10 +425,10 @@ fn bin_lane(op: B, p: f64, q: f64) -> f64 {
             if q == 0.0 {
                 0.0
             } else {
-                let (p, q) = (p as f32, q as f32);
-                f64::from(p - q * (p / q).floor())
+                float_mod(p, q)
             }
         }
+        B::ModLow => mod_low(p, q),
         B::Pow => {
             let r = math::powf(p, q);
             if p < 0.0 && q.fract() != 0.0 { 0.0 } else { r }
@@ -460,7 +460,7 @@ fn int_lane(op: B, p: f64, q: f64) -> f64 {
                 (p / q).trunc()
             }
         }
-        B::Mod => {
+        B::Mod | B::ModLow => {
             if q == 0.0 {
                 0.0
             } else {
@@ -747,7 +747,7 @@ mod tests {
             }
         }
         use B::*;
-        for op in [Add, Sub, Mul, Div, DivLarge, Mod, Pow, Min, Max, Atan2, Atan2Approx, Step] {
+        for op in [Add, Sub, Mul, Div, DivLarge, Mod, ModLow, Pow, Min, Max, Atan2, Atan2Approx, Step] {
             for p in VALUES {
                 for q in VALUES {
                     let want = super::super::binary(op, &Value::float(p), &Value::float(q));

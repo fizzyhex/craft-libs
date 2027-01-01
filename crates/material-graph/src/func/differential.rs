@@ -101,7 +101,7 @@ fn random_function(r: &mut Rng, n: usize, style: usize, callee: Option<&str>) ->
             27 => format!("f_string v=\"t{}\"", r.below(2)),
             28 => "f_image_avg".to_string(),
             30 => {
-                let op = ["f_min", "f_max", "f_pow", "f_mod", "f_div", "f_atan2", "f_atan2_approx", "f_step"][r.below(8)];
+                let op = ["f_min", "f_max", "f_pow", "f_mod", "f_div", "f_atan2", "f_atan2_approx", "f_step", "f_mod_low"][r.below(9)];
                 format!("{op} a=@{x} b=@{y}")
             }
             31 if r.chance(50) => format!("f_fma a=@{x} b=@{y} c=@{z}"),
@@ -139,7 +139,7 @@ fn random_function(r: &mut Rng, n: usize, style: usize, callee: Option<&str>) ->
             38 => format!("f_random seed={} b=@{x} s=@{y} lcg={} k={}", r.below(3), [1, 1, 1, 2, 3, 5, 10, 12][r.below(8)], r.below(3)),
             39 => format!("f_random seed={} a=@{y} b=@{x}", r.below(3)),
             40 => format!("{} a=@{x}", ["f_to_int", "f_to_float", "f_to_float", "f_neg", "f_abs", "f_floor", "f_sign"][r.below(7)]),
-            41 => format!("{} a=@{x} b=@{y}", ["f_mod", "f_div", "f_div_large", "f_min", "f_max", "f_pow", "f_step"][r.below(7)]),
+            41 => format!("{} a=@{x} b=@{y}", ["f_mod", "f_div", "f_div_large", "f_min", "f_max", "f_pow", "f_step", "f_mod_low"][r.below(8)]),
             42 => {
                 // a branch by any truth, whose ways are sequences that set a variable
                 let k = 40000 + 8 * at;

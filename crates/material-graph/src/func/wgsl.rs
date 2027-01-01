@@ -432,6 +432,10 @@ fn binary(op: B, a: &str, b: &str, n: usize) -> Option<String> {
         B::Div => format!("select({zero}, {a} / {b}, {b} != {zero})"),
         B::DivLarge => map("tc_div_large"),
         B::Mod => format!("select({zero}, {a} - {b} * floor({a} / {b}), {b} != {zero})"),
+        B::ModLow => {
+            let low = if n == 1 { "-1e30".to_owned() } else { format!("vec{n}f(-1e30)") };
+            format!("select({low}, {a} - {b} * floor({a} / {b}), {b} != {zero})")
+        }
         B::Pow => map("tc_pow"),
         B::Min => call("min"),
         B::Max => call("max"),

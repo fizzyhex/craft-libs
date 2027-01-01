@@ -15,7 +15,9 @@ fn tc_nearest(position: vec2f, n: vec2i, mode: u32) -> vec2i {
     if ((mode & 2u) != 0u) {
         return clamp(vec2i(floor(clamp(position, vec2f(0.0), vec2f(1.0)) * size)), vec2i(0), n - 1);
     }
-    return tc_wrap(vec2i(floor(position * size)), n);
+    // One too far out to count (`f_mod_low` leads there) is the first texel, as on the CPU.
+    let i = floor(position * size);
+    return tc_wrap(vec2i(select(vec2f(0.0), i, abs(i) < vec2f(2147483648.0))), n);
 }
 
 struct SampleFootprint {

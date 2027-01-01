@@ -707,6 +707,46 @@ mod tests {
         }
     }
 
+    /// A noise's lattice, repeated after `period` cells (of the whole image, or by the position), looked up in an image: a
+    /// position made from a remainder by 0 reads the first texel, on the GPU, pixel by pixel and in rows alike, whatever the
+    /// image's size.
+    #[test]
+    fn a_lattice_that_repeats_after_no_cells_reads_the_first_texel_everywhere() {
+        let Ok(gpu) = crate::headless::Headless::new() else { return };
+        let backend = gpu.accelerator();
+        let cancel = Cancel::new();
+        let size = 256;
+        let pos: Vec<[f64; 2]> = (0..size * size).map(|i| [i % size, i / size].map(|k| (f64::from(k) + 0.5) / f64::from(size))).collect();
+        for (period, zero) in [("f_float v=0.03", 1.0), ("f_float v=3.5", 0.0), ("f_mul a=@3 b=@5", 0.125)] {
+            let graph = Graph::parse(&format!(
+                "size 256\nsubgraph example\nmeta kind \"function\"\nmeta float32 \"1\"\nnode 2 f_pos\nnode 3 f_swizzle a=@2 mask=\"x\"\n\
+                 node 4 f_swizzle a=@2 mask=\"y\"\nnode 5 f_float v=8\nnode 6 {period}\nnode 7 f_floor a=@6\nnode 8 f_float v=0.0625\n\
+                 node 9 f_mul a=@4 b=@5\nnode 10 f_floor a=@9\nnode 11 f_mul a=@10 b=@8\nnode 12 f_mul a=@7 b=@8\nnode 13 f_mod_low a=@11 b=@12\n\
+                 node 14 f_float v=0.55\nnode 15 f_add a=@13 b=@14\nnode 16 f_vec2 x=@15 y=@15\n\
+                 node 17 f_sample_gray a=@16 slot=\"in\" filter=0\nnode 18 f_out in=@17\nend\nnode 1 pixel_processor fn=\"example\"\noutput out 1\n"
+            ))
+            .unwrap();
+            let program = compile_named(&graph.subgraphs, "example").unwrap();
+            for side in [16, 17] {
+                let input = Grey { w: side, h: side, px: (1..=side * side).map(|i| i as f32 / 512.0).collect() };
+                let mut environment = FnEnv::new([256.0, 256.0]);
+                environment.images.push(("in", ImgRef::Grey(craft_material_graph::tex::GreyIn::F(&input, 1.0))));
+                let request = PixelRequest { program: &program, environment: &environment, size: [256, 256], cancel: &cancel };
+                let Some(PixelOutput::Grey(pixels)) = backend.pixel(request).unwrap() else { panic!("the program must execute on GPU") };
+                let mut frame = program.frame();
+                program.bind(&environment, &mut frame);
+                let mut rows = vec![0.0; pos.len()];
+                let wide = program.run_bound_many(&environment, &pos, &mut frame, |k, v| rows[k] = v.unwrap().as_f32());
+                assert!(wide > 0, "the rows run together");
+                let single: Vec<f32> = pos.iter().map(|&p| program.run(&environment, p).unwrap().as_f32()).collect();
+                assert!(rows == single, "{period}, image of {side}");
+                assert!(single.iter().zip(&pixels.px).all(|(a, b)| (a - b).abs() < 2e-6), "{period}, image of {side}");
+                let first = single.iter().filter(|&&v| (v - input.px[0]).abs() < 2e-6).count();
+                assert_eq!(first as f64 / pos.len() as f64, zero, "{period}, image of {side}");
+            }
+        }
+    }
+
     #[test]
     fn imported_pixel_program_binds_indexed_random_initializers() {
         let Ok(gpu) = crate::headless::Headless::new() else { return };

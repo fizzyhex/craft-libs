@@ -286,6 +286,7 @@ programs (`meta kind "patterns"`) by `pattern_program`. The tables below are the
 | `f_div` | a, b | a / b (0 when b is 0; integer division truncates) |
 | `f_div_large` | a, b | a / b, very large when b is 0 and a is not (the engine of compiled graphs) |
 | `f_mod` | a, b | remainder of a / b with the sign of b (0 when b is 0) |
+| `f_mod_low` | a, b | remainder of a / b with the sign of b, very low when b is 0 (pixel processors of compiled graphs) |
 | `f_pow` | a, b | a to the power b |
 | `f_min` | a, b | smaller value |
 | `f_max` | a, b | larger value |

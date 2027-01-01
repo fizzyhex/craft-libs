@@ -211,6 +211,39 @@ fn a_dot_in_a_pixel_processor_fuses_its_first_product_onto_the_rounded_second() 
 }
 
 #[test]
+fn a_remainder_by_zero_is_very_low_only_where_it_places_a_pixel_processors_nearest_reads() {
+    use super::functions::rand_mode;
+    use crate::decode::graph_package::compiled::{Instr, Operands};
+    let ins = |op, components, operands| Instr { op, components, ty: 1, operands };
+    let text = |mode, filter, mixed: bool| {
+        let mut instrs = vec![
+            ins(0x00, 1, Operands::Constant(vec![0x3f80_0000])),
+            ins(0x16, 1, Operands::Refs(vec![0, 0])),
+            ins(0x12, 1, Operands::Refs(vec![1, 0])),
+            ins(0x0d, 2, Operands::Refs(vec![2, 0])),
+            ins(0x33, 1, Operands::Sample(3, 0, filter)),
+        ];
+        if mixed {
+            instrs.push(ins(0x12, 1, Operands::Refs(vec![4, 1])));
+        }
+        let mut fns = Functions::default();
+        fns.rand.mode = mode;
+        fns.function(&Expr { offset: 0, end: 0, instrs }, &description(), None);
+        fns.subgraphs[0].1.clone()
+    };
+    assert!(text(rand_mode::PIXEL, 0, false).contains("f_mod_low"));
+    for other in [
+        text(rand_mode::PIXEL, 1, false),
+        text(rand_mode::PIXEL, 0, true),
+        text(rand_mode::PARAMETER, 0, false),
+        text(rand_mode::VALUE, 0, false),
+        text(rand_mode::FX_LUMINANCE, 0, false),
+    ] {
+        assert!(other.contains("f_mod ") && !other.contains("f_mod_low"), "{other}");
+    }
+}
+
+#[test]
 fn the_first_operand_of_a_sequence_runs_only_for_its_sets() {
     use crate::decode::graph_package::compiled::{Instr, Operands};
     let ins = |op, operands| Instr { op, components: 1, ty: 9, operands };
